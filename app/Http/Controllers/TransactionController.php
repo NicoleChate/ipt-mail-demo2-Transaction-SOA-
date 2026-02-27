@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\TransactionInfoMail;
+use Illuminate\Support\Facades\Mail;
 use App\Models\Transaction;
 use App\Models\Account;
 use Illuminate\Http\Request;
@@ -10,27 +12,24 @@ use Illuminate\Support\Facades\DB;
 
 class TransactionController extends Controller
 {
-    /**
-     * Display a listing of the transactions.
-     */
     public function index()
     {
-        $transactions = Transaction::with('account.customer')->latest()->paginate(20);
+        $transactions = Transaction::with('account.customer')
+            ->latest()
+            ->paginate(20);
+
         return view('transactions.index', compact('transactions'));
     }
 
-    /**
-     * Show the form for creating a new transaction.
-     */
     public function create()
     {
-        $accounts = Account::with('customer')->where('status', 'active')->get();
+        $accounts = Account::with('customer')
+            ->where('status', 'active')
+            ->get();
+
         return view('transactions.create', compact('accounts'));
     }
 
-    /**
-     * Store a newly created transaction in storage.
-     */
     public function store(Request $request)
     {
         $validated = $request->validate([
@@ -44,50 +43,42 @@ class TransactionController extends Controller
             'notes' => 'nullable|string',
         ]);
 
-        DB::transaction(function () use ($validated) {
-            $account = Account::findOrFail($validated['account_id']);
-            
-            // Calculate new balance based on transaction type
+        $transaction = DB::transaction(function () use ($validated) {
+
+            $account = Account::with('customer')->findOrFail($validated['account_id']);
+
+            // Adjust balance logic
             if ($validated['type'] === 'disbursement') {
-                // For disbursement, this adds to what customer owes (shouldn't normally happen after account creation)
-                $newBalance = $account->balance + $validated['amount'];
+                $newBalance = $account->balance - $validated['amount']; // money goes out
             } else {
-                // For payment, this reduces what customer owes
-                $newBalance = $account->balance - $validated['amount'];
+                $newBalance = $account->balance + $validated['amount']; // money comes in
             }
 
-            // Create the transaction
-            Transaction::create([
+            $transaction = Transaction::create([
                 'account_id' => $validated['account_id'],
                 'transaction_number' => $validated['transaction_number'],
                 'type' => $validated['type'],
                 'amount' => $validated['amount'],
                 'transaction_date' => $validated['transaction_date'],
                 'balance_after' => $newBalance,
-                'payment_method' => $validated['payment_method'] ?? null,
-                'reference_number' => $validated['reference_number'] ?? null,
-                'notes' => $validated['notes'] ?? null,
+                'payment_method' => $validated['payment_method'],
+                'reference_number' => $validated['reference_number'],
+                'notes' => $validated['notes'],
                 'processed_by' => Auth::id(),
             ]);
 
-            // Update account balance
+            // Update account balance and status
             $account->balance = $newBalance;
-            
-            // Update account status if fully paid
-            if ($newBalance <= 0) {
-                $account->status = 'paid';
-            }
-            
+            $account->status = $newBalance <= 0 ? 'paid' : 'active';
             $account->save();
+
+            return $transaction;
         });
 
         return redirect()->route('transactions.index')
             ->with('success', 'Transaction created successfully.');
     }
 
-    /**
-     * Display the specified transaction.
-     */
     public function show(Transaction $transaction)
     {
         $transaction->load('account.customer', 'processedBy');
@@ -95,17 +86,31 @@ class TransactionController extends Controller
     }
 
     /**
-     * Show the form for editing the specified transaction.
+     * SEND EMAIL BUTTON ACTION VIA QUEUE
      */
+    public function sendEmail(Transaction $transaction)
+    {
+        $transaction->load('account.customer');
+
+        try {
+            // Queue the email instead of sending immediately
+            Mail::to($transaction->account->customer->email)
+                ->queue(new TransactionInfoMail($transaction));
+
+            return redirect()->back()
+                ->with('success', 'Transaction email has been queued successfully.');
+        } catch (\Exception $e) {
+            return redirect()->back()
+                ->with('error', 'Failed to queue email: ' . $e->getMessage());
+        }
+    }
+
     public function edit(Transaction $transaction)
     {
         $accounts = Account::with('customer')->get();
         return view('transactions.edit', compact('transaction', 'accounts'));
     }
 
-    /**
-     * Update the specified transaction in storage.
-     */
     public function update(Request $request, Transaction $transaction)
     {
         $validated = $request->validate([
@@ -120,29 +125,25 @@ class TransactionController extends Controller
             ->with('success', 'Transaction updated successfully.');
     }
 
-    /**
-     * Remove the specified transaction from storage.
-     */
     public function destroy(Transaction $transaction)
     {
         DB::transaction(function () use ($transaction) {
+
             $account = $transaction->account;
-            
-            // Reverse the transaction effect on account balance
+
+            // Revert balance based on transaction type
             if ($transaction->type === 'disbursement') {
-                $account->balance -= $transaction->amount;
+                $account->balance += $transaction->amount; // money back in
             } else {
-                $account->balance += $transaction->amount;
+                $account->balance -= $transaction->amount; // money removed
             }
-            
-            // Update account status
+
+            // Update account status if needed
             if ($account->balance > 0 && $account->status === 'paid') {
                 $account->status = 'active';
             }
-            
+
             $account->save();
-            
-            // Delete the transaction
             $transaction->delete();
         });
 

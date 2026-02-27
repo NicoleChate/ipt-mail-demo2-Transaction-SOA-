@@ -24,15 +24,25 @@
                     <span class="block sm:inline">{{ session('success') }}</span>
                 </div>
             @endif
+            @if (session('error'))
+                <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative mb-4" role="alert">
+                    <span class="block sm:inline">{{ session('error') }}</span>
+                </div>
+            @endif
 
             <div class="bg-white dark:bg-gray-800 overflow-hidden shadow-sm sm:rounded-lg">
                 <div class="p-6 text-gray-900 dark:text-gray-100">
+
                     <div class="flex justify-between items-start mb-6">
                         <h3 class="text-lg font-semibold">Transaction Information</h3>
-                        <span class="px-3 py-1 inline-flex text-sm leading-5 font-semibold rounded-full 
-                            {{ $transaction->type === 'disbursement' ? 'bg-purple-100 text-purple-800' : 'bg-green-100 text-green-800' }}">
-                            {{ ucfirst($transaction->type) }}
-                        </span>
+
+                        <!-- ✅ Send Email Button FIXED -->
+                        <form action="{{ route('transactions.sendEmail', $transaction) }}" method="POST">
+                            @csrf
+                            <button type="submit" class="bg-blue-500 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded">
+                                Send Transaction Email
+                            </button>
+                        </form>
                     </div>
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -49,7 +59,7 @@
                         <div>
                             <p class="text-sm text-gray-600 dark:text-gray-400">Amount</p>
                             <p class="font-semibold text-2xl {{ $transaction->type === 'disbursement' ? 'text-red-600' : 'text-green-600' }}">
-                                {{ $transaction->type === 'disbursement' ? '+' : '-' }}₱{{ number_format($transaction->amount, 2) }}
+                                {{ $transaction->type === 'disbursement' ? '-' : '+' }}₱{{ number_format($transaction->amount, 2) }}
                             </p>
                         </div>
 

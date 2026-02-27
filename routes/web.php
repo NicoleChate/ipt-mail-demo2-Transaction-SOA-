@@ -23,7 +23,10 @@ Route::get('/dashboard', function () {
     $activeAccounts = \App\Models\Account::where('status', 'active')->count();
     $totalPrincipal = \App\Models\Account::sum('principal_amount');
     $totalBalance = \App\Models\Account::sum('balance');
-    $recentTransactions = \App\Models\Transaction::with('account.customer')->latest()->take(5)->get();
+    $recentTransactions = \App\Models\Transaction::with('account.customer')
+        ->latest()
+        ->take(5)
+        ->get();
 
     return view('dashboard', compact(
         'totalCustomers',
@@ -36,22 +39,30 @@ Route::get('/dashboard', function () {
 })->middleware(['auth', 'verified'])->name('dashboard');
 
 Route::middleware('auth')->group(function () {
+
+    // Profile
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
-    // Customer routes
+    // Customers
     Route::resource('customers', CustomerController::class);
 
-    // Account routes
+    // Accounts
     Route::resource('accounts', AccountController::class);
 
-    // Transaction routes
+    // Transactions
     Route::resource('transactions', TransactionController::class);
 
-    // SOA routes
+    //  SEND TRANSACTION EMAIL (BUTTON ACTION)
+    Route::post(
+        '/transactions/{transaction}/send-email',
+        [TransactionController::class, 'sendEmail']
+    )->name('transactions.sendEmail');
+
+    // SOA
     Route::get('/soa', [ManagementController::class, 'soaGeneration'])->name('soa.index');
     Route::get('/soa/generate-all', [ManagementController::class, 'generateAllSOAs'])->name('soa.generateAll');
 });
 
-require __DIR__.'/auth.php';
+require __DIR__ . '/auth.php';
